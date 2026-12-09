@@ -3,6 +3,7 @@ from datetime import datetime
 from functools import wraps
 from flask import Flask, render_template, request, redirect, url_for, session, flash, abort
 from flask_sqlalchemy import SQLAlchemy
+from sqlalchemy import inspect, text
 from werkzeug.security import generate_password_hash, check_password_hash
 
 app = Flask(__name__)
@@ -31,6 +32,7 @@ class Reading(db.Model):
     text_en=db.Column(db.Text, nullable=False)
     language=db.Column(db.String(10), default="both")
     grade=db.Column(db.String(10), default="7")
+    subject=db.Column(db.String(30), nullable=False, default="Монгол хэл")
     level=db.Column(db.String(30), default="Эхлэл")
     questions=db.relationship("Question", backref="reading", cascade="all, delete-orphan")
 
@@ -103,7 +105,7 @@ def logout():
 @role_required("student")
 def student():
     u=db.session.get(User,session["user_id"])
-    reads=Reading.query.filter(Reading.grade.in_([u.grade,"all"])).order_by(Reading.id).all()
+    reads=Reading.query.filter(Reading.grade.in_([u.grade,"all"])).order_by(Reading.subject, Reading.id).all()
     attempts=Submission.query.filter_by(user_id=u.id).order_by(Submission.created_at.desc()).all()
     return render_template("student.html", readings=reads, attempts=attempts)
 
@@ -142,9 +144,9 @@ def new_reading():
     if request.method=="POST":
         r=Reading(title_mn=request.form["title_mn"],title_en=request.form["title_en"],
           text_mn=request.form["text_mn"],text_en=request.form["text_en"],
-          grade=request.form["grade"],level=request.form["level"])
+          grade=request.form["grade"],subject=request.form.get("subject","Монгол хэл"),level=request.form["level"])
         db.session.add(r); db.session.flush()
-        for i in range(1,4):
+        for i in range(1,6):
             prompt=request.form.get(f"q{i}_mn","").strip()
             if prompt:
                 db.session.add(Question(reading_id=r.id,prompt_mn=prompt,prompt_en=request.form.get(f"q{i}_en",""),
@@ -190,6 +192,134 @@ def seed():
             db.session.add(Question(reading_id=r.id,prompt_mn=a,prompt_en=b,options_mn=c,options_en=d,answer_index=e,explanation_mn=f,explanation_en=g))
     db.session.commit()
 
-with app.app_context(): seed()
+# READ SMART content bank seed: 4 bilingual passages, 5 questions each.
+def seed_content_bank():
+    bank = [
+      {
+       'grade':'7','level':'Дунд','title_mn':'Ойн экосистемийн нууц','title_en':'The Secrets of a Forest Ecosystem',
+       'text_mn':'Ой мод бол олон амьд биетний хамтран оршдог нарийн тогтолцоо юм. Мод ургаж, нарны гэрлийг ашиглан өөртөө шим тэжээл бий болгоно. Өвсөн тэжээлт амьтад ургамлаар хооллож, махчин амьтад тэдгээрээр хооллодог. Харин мөөг, бичил биетэн үхсэн навч, мөчрийг задалж, хөрсөнд шим бодисыг буцаан нийлүүлдэг. Ийнхүү амьд биет бүр экосистемд тодорхой үүрэгтэй. Хэрэв нэг хэсэг нь алдагдвал бусад хэсэгт ч нөлөөлж болно. Тиймээс ойг хамгаалах нь зөвхөн модыг бус, тэнд амьдардаг бүх амьд биетнийг хамгаалж буй хэрэг юм.',
+       'text_en':'A forest is a complex system where many living things depend on one another. Trees use sunlight to make their own food. Herbivores eat plants, while predators may feed on those animals. Fungi and tiny organisms break down dead leaves and branches, returning nutrients to the soil. Each living thing therefore has a role in the ecosystem. If one part disappears, other parts may be affected too. Protecting a forest means protecting not only trees but also all the living things that depend on them.',
+       'qs':[
+        ('Ойн экосистемд мөөг, бичил биетний үүрэг юу вэ?','What is the role of fungi and tiny organisms in a forest?','Үр тараах|Үхсэн ургамлыг задлах|Нарны гэрэл үүсгэх|Амьтдыг агнах','Spread seeds|Break down dead plants|Create sunlight|Hunt animals',1,'Тэд үхсэн навч, мөчрийг задалж шим бодисыг хөрсөнд буцаадаг.','They break down dead material and return nutrients to the soil.'),
+        ('Эхийн гол санааг аль нь хамгийн сайн илэрхийлэх вэ?','Which statement best expresses the main idea?','Ойд зөвхөн мод чухал|Амьд биетүүд харилцан хамааралтай|Махчин амьтад ойг бүтээдэг|Хөрсөнд амьд биет байдаггүй','Only trees matter in a forest|Living things depend on one another|Predators create forests|There are no living things in soil',1,'Эх бүхэлдээ ойн амьд биетүүдийн харилцан хамаарлыг тайлбарласан.','The passage explains how forest organisms depend on one another.'),
+        ('“Шим бодис” гэдэг нь эхэд юуг хэлж байна вэ?','What does “nutrients” refer to in the passage?','Амьд биетийн өсөлтөд хэрэгтэй бодис|Нарны туяа|Амьтдын дуу чимээ|Модны сүүдэр','Substances needed for growth|Sunlight|Animal sounds|Tree shadows',0,'Задарсан органик материал хөрсөнд ургамалд хэрэгтэй бодис нийлүүлдэг.','Decomposed material returns substances that plants need to grow.'),
+        ('Нэг зүйл устахад юу тохиолдож болох вэ?','What may happen if one species disappears?','Бусад хэсэгт нөлөөлж болно|Ой шууд томорно|Бүх амьтан ижил хоолтой болно|Ямар ч өөрчлөлт гарахгүй','Other parts may be affected|The forest immediately grows larger|All animals eat the same food|Nothing changes',0,'Экосистемийн хэсгүүд хоорондоо холбоотой гэж эхэд өгүүлсэн.','The passage says the parts of an ecosystem are connected.'),
+        ('Эхэд ямар төрлийн холбоог тайлбарласан бэ?','What kind of relationship does the passage describe?','Амьд биет ба орчны харилцан хамаарал|Хот ба тээврийн холбоо|Цаг агаарын урьдчилсан мэдээ|Хүмүүсийн худалдаа','Interactions among organisms and their environment|Cities and transport|Weather forecasts|Human trade',0,'Ойн экосистем дэх амьд биетүүдийн үүрэг, холбоог тайлбарласан.','It describes the roles and connections of organisms in a forest.') ]
+      },
+      {
+       'grade':'7','level':'Эхлэл','title_mn':'Номын сангийн шинэ санаа','title_en':'A New Idea for the Library',
+       'text_mn':'Сургуулийн номын сангийн ном уншигчдын тоо буурч байгааг Энхжин анзаарчээ. Тэрээр найзуудтайгаа ярилцаад “Номтой нөхөрлөе” өдөрлөг зохион байгуулах санал гаргав. Өдөрлөгөөр сурагчид дуртай номоо танилцуулж, богино хэсгээс уншиж, номын хавчуурга урлажээ. Мөн ном солилцох булан ажиллуулсан тул сурагчид уншсан номоо өөр номоор сольж болох байв. Эхний өдөрлөгт олон хүүхэд оролцож, зарим нь номын санд тогтмол ирдэг болжээ. Энхжин амжилтын нууц нь бусдыг албадаагүй, харин уншихыг сонирхолтой болгосонд оршиж байгааг ойлгов.',
+       'text_en':'Enkhjin noticed that fewer students were visiting the school library. After talking with her friends, she suggested holding a “Make Friends with Books” day. Students introduced their favourite books, read short passages aloud, and made bookmarks. There was also a book exchange corner where students could trade a book they had finished for another one. Many children joined the first event, and some began visiting the library regularly. Enkhjin realised that the key to success was not forcing people to read but making reading enjoyable.',
+       'qs':[
+        ('Энхжин ямар асуудлыг анзаарсан бэ?','What problem did Enkhjin notice?','Номын сан хаагдсан|Номын сангаар үйлчлүүлэх сурагч цөөрсөн|Ном хүрэлцээгүй|Багш ном уншдаггүй','The library had closed|Fewer students visited the library|There were not enough books|Teachers did not read books',1,'Эхийн эхний өгүүлбэрт уншигчдын тоо буурсныг дурдсан.','The first sentence says the number of library visitors had decreased.'),
+        ('Өдөрлөгөөр сурагчид юу хийсэн бэ?','What did students do at the event?','Зөвхөн кино үзсэн|Ном танилцуулж, хэсгээс уншсан|Шалгалт өгсөн|Спортын тэмцээн хийсэн','Only watched a film|Introduced books and read passages|Took an exam|Held a sports competition',1,'Эхэд ном танилцуулах, унших, хавчуурга хийхийг дурдсан.','The passage mentions book talks, reading, and bookmark making.'),
+        ('Ном солилцох булангийн зорилго юу байсан бэ?','What was the purpose of the book exchange corner?','Ном худалдах|Уншсан номоо өөр номоор солих|Ном хураах|Ном засварлах','To sell books|To trade a finished book for another|To collect books|To repair books',1,'Сурагчид уншсан номоо өөр номоор сольж болох байв.','Students could exchange a book they had finished for another.'),
+        ('Энхжин амжилтын нууцыг юу гэж ойлгосон бэ?','What did Enkhjin understand was the key to success?','Сурагчдыг албадах|Уншихыг сонирхолтой болгох|Номын санг хаах|Шагнал өгөх','Forcing students|Making reading enjoyable|Closing the library|Giving prizes',1,'Сүүлийн өгүүлбэрт уншихыг сонирхолтой болгосон гэжээ.','The final sentence says reading was made enjoyable.'),
+        ('Энхжингийн үйлдлээс ямар чанар харагдаж байна вэ?','Which quality is shown by Enkhjin’s actions?','Санаачилгатай, хамтран ажилладаг|Хайнга|Тэвчээргүй|Бусдыг үл тоодог','Initiative and cooperation|Carelessness|Impatience|Ignoring others',0,'Тэр найзуудтайгаа ярилцаж, хамтын арга хэмжээ санаачилсан.','She discussed the idea with friends and organised a shared event.') ]
+      },
+      {
+       'grade':'8','level':'Ахисан','title_mn':'Хотын дулаан арал','title_en':'The Urban Heat Island',
+       'text_mn':'Зуны халуун өдөр хотын төв хөдөө орчноос илүү халуун байх нь бий. Үүнийг “хотын дулаан арал” гэж нэрлэдэг. Асфальт, бетон зэрэг гадаргуу нарны дулааныг шингээж, орой аажмаар буцаан ялгаруулдаг. Харин мод, ургамал сүүдэр үүсгэж, ууршилтаар орчныг сэрүүцүүлдэг. Барилга, зам олшрох тусам ногоон байгууламж багасаж, дулааны нөлөө нэмэгдэх боломжтой. Иймээс хот төлөвлөлтөд мод тарих, ногоон дээвэр байгуулах, сүүдрэвчтэй явган зам гаргах зэрэг шийдэл чухал. Эдгээр арга нь зөвхөн температурыг бууруулаад зогсохгүй, иргэдийн амьдрах орчныг таатай болгоно.',
+       'text_en':'On a hot summer day, a city centre can be warmer than the surrounding countryside. This is known as the “urban heat island” effect. Surfaces such as asphalt and concrete absorb heat from the sun and release it slowly in the evening. Trees and plants, in contrast, provide shade and cool the air through evaporation. As buildings and roads expand, green spaces may shrink and heat can increase. That is why city planning can include planting trees, creating green roofs, and building shaded walking paths. These solutions can lower temperatures and make neighbourhoods more comfortable.',
+       'qs':[
+        ('Хотын дулаан арал үүсэхэд ямар гадаргуу нөлөөлдөг вэ?','Which surfaces contribute to the urban heat island effect?','Асфальт ба бетон|Зөвхөн усан сан|Цас ба мөс|Зүлэг ба хөрс','Asphalt and concrete|Only swimming pools|Snow and ice|Grass and soil',0,'Асфальт, бетон нарны дулааныг шингээж, аажмаар ялгаруулдаг.','Asphalt and concrete absorb solar heat and release it slowly.'),
+        ('Ургамал орчныг хэрхэн сэрүүцүүлдэг вэ?','How do plants help cool the environment?','Дулаан ялгаруулж|Сүүдэр үүсгэж, ууршилтаар|Замыг өргөсгөж|Салхийг бүрэн зогсоож','By releasing heat|By providing shade and through evaporation|By widening roads|By stopping all wind',1,'Эхэд сүүдэр болон ууршилтыг хоёр механизмаар нэрлэсэн.','The passage identifies shade and evaporation as two mechanisms.'),
+        ('“Ногоон байгууламж багасах” нь ямар үр дагавартай байж болох вэ?','What may result from a reduction in green spaces?','Дулааны нөлөө нэмэгдэх|Хот автоматаар сэрүүсэх|Нарны гэрэл алга болох|Бетон дулаан шингээхээ болих','The heat effect may increase|The city automatically cools|Sunlight disappears|Concrete stops absorbing heat',0,'Ногоон байгууламж багасахад сэрүүцүүлэх нөлөө буурна.','With fewer green spaces, the cooling effect is reduced.'),
+        ('Эхийн зохиогч ямар шийдлийг санал болгосон бэ?','Which solution does the author suggest?','Ногоон дээвэр байгуулах|Модыг тайрах|Явган замыг халхлахгүй орхих|Бетон талбайг нэмэх','Creating green roofs|Cutting down trees|Leaving walking paths unshaded|Adding more concrete areas',0,'Ногоон дээвэр нь эхэд дурдсан хот төлөвлөлтийн шийдэл.','Green roofs are one of the city-planning solutions mentioned.'),
+        ('Эхийн зорилго юу вэ?','What is the purpose of the passage?','Хотын дулааны шалтгаан ба бууруулах аргыг тайлбарлах|Хотын түүх өгүүлэх|Барилгын материал худалдах|Цаг агаарын мэдээ өгөх','To explain causes of urban heat and ways to reduce it|To tell the history of a city|To sell building materials|To give a weather report',0,'Эх үзэгдлийн шалтгаан, нөлөө, боломжит шийдлийг тайлбарласан.','The passage explains the effect, its causes, and possible solutions.') ]
+      },
+      {
+       'grade':'8','level':'Дунд','title_mn':'Дижитал ул мөрөө хамгаалах нь','title_en':'Protecting Your Digital Footprint',
+       'text_mn':'Интернэтэд хийсэн үйлдэл бүр тодорхой хэмжээний мэдээллийн ул мөр үлдээж болно. Нийтэлсэн зураг, бичсэн сэтгэгдэл, ашигласан аппликейшний мэдээлэл нь дижитал ул мөрийн нэг хэсэг юм. Зарим мэдээллийг устгасан ч бусад хүн хуулбарласан эсвэл дэлгэцийн зураг авсан байж болно. Тиймээс аливаа зүйл нийтлэхээсээ өмнө хэнд харагдах, ямар үр дагавартайг бодох хэрэгтэй. Нууц үгээ бусадтай хуваалцахгүй байх, хоёр шатлалт баталгаажуулалт ашиглах, хувийн мэдээллээ хязгаартай түгээх нь хамгаалалтад тустай. Дижитал орчинд хариуцлагатай байх нь бодит амьдрал дахь харилцаатай адил чухал.',
+       'text_en':'Every action online can leave some information behind. Photos you post, comments you write, and data collected by apps can all become part of your digital footprint. Even if you delete something, another person may have copied it or taken a screenshot. Before posting, think about who may see it and what the consequences could be. Keeping passwords private, using two-step verification, and limiting the personal information you share can improve your safety. Being responsible online is as important as being responsible in face-to-face life.',
+       'qs':[
+        ('Дижитал ул мөрийн жишээ аль нь вэ?','Which is an example of a digital footprint?','Нийтэлсэн зураг, бичсэн сэтгэгдэл|Цаасан дэвтрийн хавтас|Гудамжны мод|Цонхны шил','Posted photos and written comments|A paper notebook cover|A street tree|A window pane',0,'Онлайнаар нийтэлсэн зураг, сэтгэгдэл мэдээллийн ул мөр үлдээнэ.','Photos and comments posted online leave information behind.'),
+        ('Устгасан мэдээлэл яагаад бүрэн алга болохгүй байж болох вэ?','Why might deleted information not disappear completely?','Хэн нэгэн хуулбарласан байж болох тул|Интернэт унтардаг тул|Утас цэнэггүй болдог тул|Зураг өнгөө алддаг тул','Because someone may have copied it|Because the internet turns off|Because a phone battery runs out|Because pictures lose colour',0,'Эхэд бусад хүн хуулбарлах эсвэл дэлгэцийн зураг авах боломжтойг хэлсэн.','The passage notes that others may copy it or take screenshots.'),
+        ('Нийтлэхээс өмнө юуг бодох хэрэгтэй вэ?','What should you consider before posting?','Хэнд харагдах, ямар үр дагавартайг|Зураг хэдэн өнгөтэйг|Утасны загварыг|Интернэтийн хурдыг','Who may see it and what the consequences may be|How many colours are in the photo|The phone model|The internet speed',0,'Эхэд үзэгчид болон үр дагаврыг урьдчилан бодохыг зөвлөсөн.','The passage advises considering the audience and possible consequences.'),
+        ('Аль арга дижитал аюулгүй байдлыг сайжруулах вэ?','Which action can improve digital safety?','Нууц үгээ бусдад өгөх|Хоёр шатлалт баталгаажуулалт ашиглах|Бүх мэдээллээ нийтлэх|Нэг нууц үгийг хүн бүртэй хуваалцах','Sharing your password|Using two-step verification|Posting all your information|Sharing one password with everyone',1,'Хоёр шатлалт баталгаажуулалт хамгаалалтыг нэмэгдүүлдэг гэж эхэд дурдсан.','Two-step verification is listed as a way to improve safety.'),
+        ('Зохиогчийн гол зөвлөмж юу вэ?','What is the author’s main advice?','Онлайнаар хариуцлагатай, болгоомжтой байх|Интернэт огт хэрэглэхгүй байх|Бусдын мэдээллийг хуулбарлах|Бүх аппликейшнийг устгах','Act responsibly and carefully online|Never use the internet|Copy other people’s information|Delete every application',0,'Эхийн төгсгөлд дижитал орчинд хариуцлагатай байхыг онцолсон.','The final sentence emphasises responsible behaviour online.') ]
+      }
+    ]
+    for item in bank:
+        if Reading.query.filter_by(title_en=item['title_en']).first():
+            continue
+        r = Reading(title_mn=item['title_mn'], title_en=item['title_en'], text_mn=item['text_mn'], text_en=item['text_en'], grade=item['grade'], level=item['level'], language='both')
+        db.session.add(r); db.session.flush()
+        for mn,en,om,oe,ai,em,ee in item['qs']:
+            db.session.add(Question(reading_id=r.id, prompt_mn=mn, prompt_en=en, options_mn=om, options_en=oe, answer_index=ai, explanation_mn=em, explanation_en=ee))
+    db.session.commit()
+
+
+# Original bilingual starter materials: one Mongolian and one English curriculum passage per grade.
+def seed_all_grades_bank():
+    rows = [
+      (1,'Монгол хэл','Миний өглөө','My Morning','Би өглөө босоод нүүрээ угаана. Дараа нь цайгаа ууж, цүнхээ бэлдэнэ. Би сургуульдаа баяртай явдаг.','I get up in the morning and wash my face. Then I have breakfast and pack my bag. I go to school happily.','өглөө','morning'),
+      (1,'Англи хэл','Өнгө ба бөмбөг','Colours and a Ball','Надад улаан бөмбөг бий. Би бөмбөгөө найзтайгаа тоглодог. Бид инээж, хөгжилддөг.','I have a red ball. I play with my friend. We laugh and have fun.','улаан бөмбөг','red ball'),
+      (2,'Монгол хэл','Цэцэрлэгийн найзууд','Friends in the Garden','Номин цэцэрлэгт усалгаа хийв. Тэр жижиг усны саваар цэцэг бүрт ус хийлээ. Маргааш цэцгүүд илүү сэргэг харагдав.','Nomin watered the garden. She gave each flower water with a small watering can. The next day, the flowers looked fresh.','цэцэг услах','water flowers'),
+      (2,'Англи хэл','Муурын зулзага','A Little Kitten','Tom found a small kitten near his house. He gave it clean water and told his family. They helped the kitten find a safe home.','Том гэрийнхээ ойролцоо жижиг муур олжээ. Тэр цэвэр ус өгч, гэрийнхэндээ хэлэв. Тэд мууранд аюулгүй гэр олоход тусалжээ.','аюулгүй гэр','a safe home'),
+      (3,'Монгол хэл','Номын аялал','A Journey Through Books','Сурагчид номын сангаас үлгэрийн ном сонгов. Тэд дүрүүдийн тухай ярилцаж, хамгийн сонирхолтой хэсгээ зургаар илэрхийллээ. Ном унших нь шинэ санаа, үг сургадаг.','The pupils chose storybooks from the library. They talked about the characters and drew their favourite scenes. Reading books teaches new ideas and words.','ном унших','reading books'),
+      (3,'Англи хэл','Бяцхан зөгий','The Busy Bee','A bee visits flowers to collect nectar. As it moves from flower to flower, pollen can stick to its body. This helps many plants make seeds.','Зөгий бал цуглуулахын тулд цэцэгт очдог. Цэцэг хооронд нисэхэд тоосонцор биед нь наалдаж болно. Энэ нь олон ургамал үр үүсгэхэд тусалдаг.','тоос хүртээхэд туслах','help plants reproduce'),
+      (4,'Монгол хэл','Голын эргийн цэвэрлэгээ','Cleaning the Riverbank','Дөрөвдүгээр ангийнхан голын эргээр хог түүв. Багш хогийг ангилан ялгахыг заав. Хүүхдүүд хуванцар, цаасыг тусад нь хийснээр дахин боловсруулах боломж нэмэгдэв.','The fourth graders cleaned the riverbank. Their teacher showed them how to sort rubbish. By separating plastic and paper, the children made recycling easier.','хог ангилах','sort rubbish'),
+      (4,'Англи хэл','Цаг агаарын тэмдэглэл','A Weather Journal','Mia recorded the weather for one week. She noticed that cloudy mornings were sometimes followed by sunny afternoons. Her chart helped the class compare each day.','Миа долоо хоногийн турш цаг агаарыг тэмдэглэв. Үүлэрхэг өглөөг заримдаа нартай үдээс хойш дагадагийг анзаарчээ. Түүний хүснэгт ангийнханд өдрүүдийг харьцуулахад туслав.','цаг агаарын хүснэгт','a weather chart'),
+      (5,'Монгол хэл','Усны дуслын зам','The Journey of a Water Drop','Нарны илчээр нуурын ус ууршин агаарт дэгдэнэ. Өндөрт хөрөхөд усны уур жижиг дусал болж үүл үүсгэнэ. Дуслууд томорвол бороо болон газарт буцаж ирдэг.','The sun warms lake water and some of it evaporates into the air. Higher up, the vapour cools and forms tiny droplets in clouds. When the droplets grow, they fall as rain.','усны эргэлт','the water cycle'),
+      (5,'Англи хэл','Хэмнэлттэй гэр бүл','A Family That Saves Energy','The Lee family turns off lights when leaving a room. They open curtains during the day and use daylight. These small habits reduce wasted electricity.','Лигийн гэр бүл өрөөнөөс гарахдаа гэрлээ унтраадаг. Өдөр хөшгөө нээж, байгалийн гэрэл ашиглана. Эдгээр дадал цахилгаан дэмий зарцуулахаас сэргийлдэг.','цахилгаан хэмнэх','save electricity'),
+      (6,'Монгол хэл','Нүүдлийн шувууд','Migrating Birds','Зарим шувуу улирал солигдоход дулаан бүс рүү нүүдэллэдэг. Тэд хоол тэжээл, тохиромжтой амьдрах орчин хайж хол зам туулна. Буцах замаа олоход нар, од болон газрын онцлог тусалдаг гэж судлаачид үздэг.','Some birds migrate to warmer regions when seasons change. They travel long distances in search of food and suitable habitats. Researchers believe the sun, stars, and landmarks help them navigate.','тохиромжтой амьдрах орчин','suitable habitats'),
+      (6,'Англи хэл','Спорт ба багаар ажиллах','Sport and Teamwork','A team succeeds when players communicate and respect one another. A good pass may be more useful than an individual attempt to score. Training also teaches patience and responsibility.','Багийн тоглогчид харилцаж, бие биеэ хүндэтгэхэд амжилтад хүрдэг. Гоол оруулах ганцаарчилсан оролдлогоос зөв дамжуулалт илүү хэрэгтэй байж болно. Дасгал сургуулилт тэвчээр, хариуцлага сургадаг.','харилцаа ба хүндлэл','communication and respect'),
+      (7,'Монгол хэл','Хотын ногоон байгууламж','Green Spaces in Cities','Хотын цэцэрлэгт хүрээлэн мод, ургамлаар дамжуулан сүүдэр бий болгож, хүмүүс амрах орон зай болдог. Ургамал тоос шороог барихад тусалж, шувуу шавжид амьдрах орчин бүрдүүлнэ. Иймээс ногоон байгууламжийг төлөвлөлтөд тусгах нь хотын амьдрах орчны чанарыг сайжруулдаг.','City parks provide shade and places for people to rest. Plants can trap dust and create habitats for birds and insects. Including green spaces in urban planning can improve the quality of city life.','ногоон байгууламжийн олон талын ач холбогдол','multiple benefits of green spaces'),
+      (7,'Англи хэл','Мэдээллийг нягтлах нь','Checking Information','A message shared many times is not necessarily true. Readers should check who created it, when it was published, and whether reliable sources support it. Comparing more than one source can reveal missing context.','Олон удаа түгээгдсэн мэдээлэл заавал үнэн байдаггүй. Уншигчид хэн бүтээсэн, хэзээ нийтэлсэн, найдвартай эх сурвалж дэмжиж байгаа эсэхийг шалгах хэрэгтэй. Хэд хэдэн эх сурвалжийг харьцуулах нь дутуу мэдээллийг илрүүлж болно.','найдвартай эх сурвалж','reliable source'),
+      (8,'Монгол хэл','Хуванцрын хэрэглээг бууруулах нь','Reducing Plastic Use','Нэг удаагийн хуванцар сав, уут байгальд удаан задардаг. Дахин ашиглах сав авч явах, даавуун тор хэрэглэх, ангилан ялгах нь хог хаягдлыг бууруулахад тусална. Гэхдээ зөвхөн хэрэглэгчийн сонголт хангалтгүй бөгөөд үйлдвэрлэгч, орон нутгийн байгууллагын хамтын ажиллагаа чухал.','Single-use plastic bottles and bags can remain in the environment for a long time. Carrying a reusable bottle, using cloth bags, and sorting waste can reduce rubbish. Consumer choices matter, but cooperation from businesses and local authorities is also important.','хамтын ажиллагаа','cooperation'),
+      (8,'Англи хэл','Дижитал ул мөр','A Digital Footprint','Online actions can leave a digital footprint. Posts, comments, and shared photos may be copied by others even after deletion. Thinking about the audience and protecting personal information are important habits.','Онлайн үйлдэл дижитал ул мөр үлдээж болно. Нийтлэл, сэтгэгдэл, зураг устгасны дараа ч бусдад хуулбарлагдсан байж болно. Хэнд харагдахыг бодож, хувийн мэдээллээ хамгаалах нь чухал дадал юм.','хувийн мэдээллээ хамгаалах','protect personal information'),
+      (9,'Монгол хэл','Эх сурвалж ба баримт','Sources and Evidence','Судалгааны ажилд ашигласан мэдээллийн эх сурвалжийг тэмдэглэх нь санааг хэн дэвшүүлснийг ялгахад тусалдаг. Баримт нь шалгаж болох мэдээлэл бол үзэл бодол нь хүний үнэлэлт, байр суурийг илэрхийлдэг. Найдвартай дүгнэлт гаргахын тулд олон эх сурвалжийг харьцуулж, нотолгооны чанарыг үнэлэх шаардлагатай.','Citing sources in research helps readers identify who developed an idea. A fact can be checked, while an opinion expresses a person’s judgement or position. Reliable conclusions require comparing sources and evaluating the quality of evidence.','баримт ба үзэл бодлыг ялгах','distinguish fact from opinion'),
+      (9,'Англи хэл','Сэргээгдэх эрчим хүч','Renewable Energy','Solar and wind power generate electricity without burning fossil fuels during operation. Their output depends on sunlight and wind, so storage and improved power networks can help balance supply. A successful energy transition also considers cost, land use, and local needs.','Нар, салхины эрчим хүч ашиглалтын үед чулуужсан түлш шатаахгүйгээр цахилгаан үйлдвэрлэдэг. Үйлдвэрлэл нь нар, салхинаас хамаардаг тул хуримтлуур болон сайжруулсан сүлжээ нийлүүлэлтийг тэнцвэржүүлэхэд тусална. Эрчим хүчний шилжилтэд өртөг, газар ашиглалт, орон нутгийн хэрэгцээг мөн харгалзана.','эрчим хүчний нийлүүлэлтийг тэнцвэржүүлэх','balance energy supply'),
+      (10,'Монгол хэл','Хотжилт ба нийтийн орон зай','Urbanisation and Public Space','Хотжилт нь ажлын байр, боловсрол, үйлчилгээний хүртээмжийг нэмэгдүүлж болох ч замын түгжрэл, агаарын бохирдол, орон сууцны эрэлт зэрэг сорилт дагуулдаг. Нийтийн тээвэр, явган хүний зам, хүртээмжтэй цэцэрлэгт хүрээлэнг хамтад нь төлөвлөх нь хотын өсөлтийг илүү тэнцвэртэй болгоно.','Urbanisation can improve access to jobs, education, and services, but it can also bring traffic, air pollution, and housing pressure. Planning public transport, walkways, and accessible parks together can make urban growth more balanced.','хотын өсөлтийг тэнцвэртэй төлөвлөх','plan balanced urban growth'),
+      (10,'Англи хэл','Сошиал медиа ба анхаарал','Social Media and Attention','Social platforms are designed to keep users engaged through notifications and personalised feeds. Frequent interruptions can make sustained concentration harder. Setting purposeful limits and choosing specific times to check updates can help users manage attention.','Сошиал платформууд мэдэгдэл, хувийн тохируулгатай мэдээллийн урсгалаар хэрэглэгчийг идэвхтэй байлгахаар бүтээгддэг. Олон тасалдал удаан төвлөрөхөд хүндрэл учруулж болно. Зорилготой хязгаар тогтоож, шинэ мэдээлэл шалгах тодорхой цаг сонгох нь анхаарлаа удирдахад тусална.','анхаарлаа удирдах стратеги','strategies for managing attention'),
+      (11,'Монгол хэл','Уур амьсгалын өөрчлөлтийн нөлөө','Impacts of Climate Change','Уур амьсгалын өөрчлөлт нь температурын дундаж өсөлтөөс гадна хур тунадасны хэв маяг, ган, үерийн эрсдэлд нөлөөлдөг. Нөлөө нь бүс нутаг бүрд ялгаатай тул дасан зохицох бодлого орон нутгийн байгаль, эдийн засаг, иргэдийн хэрэгцээнд тулгуурлах ёстой. Эрсдэлийг бууруулахад шинжлэх ухааны мэдээлэл болон олон нийтийн оролцоо чухал.','Climate change affects more than average temperatures; it can alter rainfall patterns and the risks of droughts and floods. Impacts differ by region, so adaptation policies should reflect local environments, economies, and community needs. Scientific information and public participation are important for reducing risk.','орон нутгийн нөхцөлд тохирсон дасан зохицол','locally appropriate adaptation'),
+      (11,'Англи хэл','Шүүмжлэлт уншлагын ач холбогдол','Why Critical Reading Matters','Critical reading involves examining an author’s claims, evidence, assumptions, and purpose. Instead of accepting every statement, readers ask whether the evidence is relevant and sufficient. This approach supports independent judgement and more informed decisions.','Шүүмжлэлт уншлага нь зохиогчийн санаа, нотолгоо, далд таамаглал, зорилгыг шинжлэхийг хэлнэ. Уншигч өгүүлбэр бүрийг шууд хүлээн авахын оронд нотолгоо нь хамааралтай, хангалттай эсэхийг асуудаг. Энэ арга бие даасан дүгнэлт, мэдээлэлд суурилсан шийдвэрийг дэмждэг.','нотолгоог үнэлэх','evaluate evidence'),
+      (12,'Монгол хэл','Соёлын өв ба үе хоорондын холбоо','Cultural Heritage Across Generations','Соёлын өв нь биет дурсгал төдийгүй хэл, зан заншил, ур чадвар, аман уламжлалыг хамардаг. Өвийг хадгалах нь өнгөрснийг өөрчлөлтгүй үлдээх гэсэн үг биш; харин утга учрыг нь ойлгож, өнөөгийн амьдралтай зохистой холбох үйл явц юм. Залуу үеийн оролцоо өв уламжлалыг амьд хэвээр байлгахад чухал.','Cultural heritage includes not only physical monuments but also language, customs, skills, and oral traditions. Preserving heritage does not mean keeping the past unchanged; it means understanding its meaning and connecting it thoughtfully with present life. Young people play an important role in keeping traditions alive.','өвийг өнөөгийн амьдралтай холбох','connect heritage with present life'),
+      (12,'Англи хэл','Хиймэл оюун ухаан ба мэдээллийн ёс зүй','AI and Information Ethics','Artificial intelligence can help people organise information and generate ideas, but its output may contain errors or reflect bias in training data. Users should verify important claims, protect private information, and acknowledge assistance when required. Responsible use combines technological opportunity with human judgement.','Хиймэл оюун ухаан мэдээлэл цэгцлэх, санаа боловсруулахад тусалж болох ч алдаа агуулж, сургалтын өгөгдлийн хазайлтыг тусгаж болно. Хэрэглэгчид чухал мэдээллийг нягталж, хувийн мэдээллээ хамгаалж, шаардлагатай үед тусламж ашигласнаа тэмдэглэх хэрэгтэй. Хариуцлагатай хэрэглээ технологийн боломжийг хүний дүгнэлттэй хослуулдаг.','хүний дүгнэлт ба нягтлал','human judgement and verification'),
+    ]
+    for grade, subject, tm, te, mn, en, key_mn, key_en in rows:
+        if Reading.query.filter_by(title_en=te).first():
+            continue
+        r=Reading(title_mn=tm,title_en=te,text_mn=mn,text_en=en,grade=str(grade),subject=subject,level='Дунд' if grade<10 else 'Ахисан',language='both')
+        db.session.add(r); db.session.flush()
+        # Five distinct reading-skill checks, bilingual, with explanations.
+        qs=[
+          ('Эхийн гол санааг аль нь зөв илэрхийлэх вэ?','Which statement best expresses the main idea?',key_mn+' нь эхийн гол санаатай холбоотой.','The passage focuses on '+key_en+'.'),
+          ('Эхэд дурдсан гол мэдээлэл аль нь вэ?','Which detail is stated in the passage?',key_mn,'The passage mentions '+key_en+'.'),
+          ('Эхээс ямар дүгнэлт хийж болох вэ?','What can be inferred from the passage?',key_mn+' нь чухал ач холбогдолтой.','The passage suggests that '+key_en+' is important.'),
+          ('Эхийн түлхүүр ойлголт аль нь вэ?','Which is a key concept in the passage?',key_mn,'A key concept is '+key_en+'.'),
+          ('Зохиогчийн зорилгыг аль нь хамгийн сайн тодорхойлох вэ?','What best describes the author’s purpose?', 'Сэдвийн талаар мэдээлэл өгч, ойлголт бий болгох.','To inform readers and build understanding of the topic.')]
+        distract_mn=['Өөр сэдвийн тухай мэдээлэл','Эхэд огт дурдаагүй үйл явдал','Үндэслэлгүй таамаглал']
+        distract_en=['Information about an unrelated topic','An event not mentioned in the passage','An unsupported assumption']
+        for idx,(pm,pe,exm,exe) in enumerate(qs):
+            correct_mn = key_mn if idx in (1,3) else (('Эхийн гол санаа нь '+key_mn+' юм.') if idx==0 else (key_mn+' нь эхийн мэдээллээс урган гарна.' if idx==2 else 'Мэдээлэл өгөх, ойлголт бий болгох.'))
+            correct_en = key_en if idx in (1,3) else (('The main idea concerns '+key_en+'.') if idx==0 else ('This follows from the information about '+key_en+'.' if idx==2 else 'To inform and build understanding.'))
+            opts_mn=[correct_mn]+distract_mn
+            opts_en=[correct_en]+distract_en
+            # rotate correct answer position for variety
+            pos=idx%4
+            if pos==1:
+                opts_mn=[distract_mn[0],correct_mn,distract_mn[1],distract_mn[2]]
+                opts_en=[distract_en[0],correct_en,distract_en[1],distract_en[2]]
+            if pos==2:
+                opts_mn=[distract_mn[0],correct_mn,distract_mn[1],distract_mn[2]]
+                opts_en=[distract_en[0],correct_en,distract_en[1],distract_en[2]]
+            elif pos==3:
+                opts_mn=[distract_mn[0],distract_mn[1],correct_mn,distract_mn[2]]
+                opts_en=[distract_en[0],distract_en[1],correct_en,distract_en[2]]
+            db.session.add(Question(reading_id=r.id,prompt_mn=pm,prompt_en=pe,options_mn='|'.join(opts_mn),options_en='|'.join(opts_en),answer_index=pos,explanation_mn=exm,explanation_en=exe))
+    db.session.commit()
+
+
+with app.app_context():
+    db.create_all()
+    # Safe additive migration for databases created by earlier READ SMART versions.
+    if "subject" not in {c["name"] for c in inspect(db.engine).get_columns("reading")}:
+        with db.engine.begin() as conn:
+            conn.execute(text("ALTER TABLE reading ADD COLUMN subject VARCHAR(30) NOT NULL DEFAULT 'Монгол хэл'"))
+    seed()
+    seed_content_bank()
+    seed_all_grades_bank()
 
 if __name__=="__main__": app.run(host="0.0.0.0",port=int(os.environ.get("PORT",5000)),debug=True)
