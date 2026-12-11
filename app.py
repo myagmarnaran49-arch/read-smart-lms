@@ -21,6 +21,7 @@ class User(db.Model):
     role=db.Column(db.String(20), nullable=False, default="student")
     display_name=db.Column(db.String(120), nullable=False)
     grade=db.Column(db.String(10), default="7")
+    is_approved=db.Column(db.Boolean, nullable=False, default=True)
     def set_password(self,p): self.password_hash=generate_password_hash(p)
     def check_password(self,p): return check_password_hash(self.password_hash,p)
 
@@ -32,6 +33,7 @@ class Reading(db.Model):
     text_en=db.Column(db.Text, nullable=False)
     language=db.Column(db.String(10), default="both")
     grade=db.Column(db.String(10), default="7")
+    is_approved=db.Column(db.Boolean, nullable=False, default=True)
     subject=db.Column(db.String(30), nullable=False, default="Монгол хэл")
     level=db.Column(db.String(30), default="Эхлэл")
     questions=db.relationship("Question", backref="reading", cascade="all, delete-orphan")
@@ -57,6 +59,19 @@ class Submission(db.Model):
     created_at=db.Column(db.DateTime, default=datetime.utcnow)
     user=db.relationship("User")
     reading=db.relationship("Reading")
+
+
+class BloomAttempt(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    reading_id = db.Column(db.Integer, db.ForeignKey("reading.id"), nullable=False)
+    level = db.Column(db.String(30), nullable=False)
+    response = db.Column(db.Text, nullable=False)
+    confidence = db.Column(db.Integer, nullable=False, default=2)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    user = db.relationship("User")
+    reading = db.relationship("Reading")
+
 
 def login_required(f):
     @wraps(f)
@@ -91,11 +106,71 @@ def home():
 def login():
     if request.method=="POST":
         u=User.query.filter_by(username=request.form.get("username","").strip()).first()
-        if u and u.check_password(request.form.get("password","")):
+        if u and u.check_password(request.form.get("password","")) and u.is_approved:
             session["user_id"]=u.id
             return redirect(url_for("teacher" if u.role in ("teacher","admin") else "student"))
-        flash("Нэвтрэх нэр эсвэл нууц үг буруу байна.")
+        flash("Нэвтрэх нэр эсвэл нууц үг буруу, эсвэл багшийн эрх хараахан зөвшөөрөгдөөгүй байна.")
     return render_template("login.html")
+
+@app.route("/register", methods=["GET", "POST"])
+def register():
+    if request.method == "POST":
+        username = request.form.get("username", "").strip().lower()
+        display_name = request.form.get("display_name", "").strip()
+        password = request.form.get("password", "")
+        role = request.form.get("role", "student")
+        grade = request.form.get("grade", "3")
+        if role == "student" and grade not in ("3", "8", "12"):
+            grade = "3"
+        if len(username) < 4 or not username.replace("_", "").isalnum():
+            flash("Нэвтрэх нэр 4-өөс дээш тэмдэгттэй, зөвхөн үсэг, тоо, доогуур зураастай байна.")
+        elif len(display_name) < 2:
+            flash("Овог нэрээ зөв оруулна уу.")
+        elif len(password) < 8:
+            flash("Нууц үг хамгийн багадаа 8 тэмдэгт байна.")
+        elif role not in ("student", "teacher"):
+            flash("Бүртгэлийн төрөл буруу байна.")
+        elif User.query.filter_by(username=username).first():
+            flash("Энэ нэвтрэх нэр бүртгэлтэй байна. Өөр нэр сонгоно уу.")
+        else:
+            approved = (role == "student")
+            user = User(username=username, display_name=display_name, role=role,
+                        grade=grade if role == "student" else "7", is_approved=approved)
+            user.set_password(password)
+            db.session.add(user); db.session.commit()
+            if role == "student":
+                session["user_id"] = user.id
+                flash("Сурагчийн бүртгэл амжилттай. Тавтай морилно уу!")
+                return redirect(url_for("student"))
+            flash("Багшийн хүсэлт амжилттай илгээгдлээ. Админ зөвшөөрсний дараа нэвтрэх боломжтой.")
+            return redirect(url_for("login"))
+    return render_template("register.html")
+
+@app.route("/admin/teachers")
+@role_required("admin")
+def admin_teachers():
+    pending = User.query.filter_by(role="teacher", is_approved=False).order_by(User.id.desc()).all()
+    approved = User.query.filter_by(role="teacher", is_approved=True).order_by(User.id.desc()).all()
+    return render_template("admin_teachers.html", pending=pending, approved=approved)
+
+@app.route("/admin/teachers/<int:user_id>/approve", methods=["POST"])
+@role_required("admin")
+def approve_teacher(user_id):
+    user = User.query.get_or_404(user_id)
+    if user.role != "teacher": abort(404)
+    user.is_approved = True
+    db.session.commit()
+    flash(f"{user.display_name} багшийн эрхийг зөвшөөрлөө.")
+    return redirect(url_for("admin_teachers"))
+
+@app.route("/admin/teachers/<int:user_id>/reject", methods=["POST"])
+@role_required("admin")
+def reject_teacher(user_id):
+    user = User.query.get_or_404(user_id)
+    if user.role != "teacher": abort(404)
+    db.session.delete(user); db.session.commit()
+    flash("Багшийн хүсэлтийг устгалаа.")
+    return redirect(url_for("admin_teachers"))
 
 @app.route("/logout")
 def logout():
@@ -108,6 +183,22 @@ def student():
     reads=Reading.query.filter(Reading.grade.in_([u.grade,"all"])).order_by(Reading.subject, Reading.id).all()
     attempts=Submission.query.filter_by(user_id=u.id).order_by(Submission.created_at.desc()).all()
     return render_template("student.html", readings=reads, attempts=attempts)
+
+@app.route("/grade3-booklet")
+@role_required("student")
+def grade3_booklet():
+    user = db.session.get(User, session["user_id"])
+    if user.grade != "3":
+        abort(403)
+    days = [
+      "Ногооны мухлаг", "Яст мэлхий, туулай хоёр", "Тусламж", "Ах дүүс", "Хулгана, тахиа, муур гурав",
+      "Нисдэг гутал", "Аав хүү хоёр", "Мэлхий, загас хоёр", "Бичиг мэдэхгүй зараа", "Хэний буруу вэ?",
+      "11-р өдрийн уншлага", "12-р өдрийн уншлага", "13-р өдрийн уншлага", "14-р өдрийн уншлага", "15-р өдрийн уншлага",
+      "16-р өдрийн уншлага", "17-р өдрийн уншлага", "18-р өдрийн уншлага", "19-р өдрийн уншлага", "20-р өдрийн уншлага",
+      "Зөрүүд ямаа", "Шар шувуу", "Өвгөн хулгана", "Сайн найз", "Эвтэй дөрвөн амьтан",
+      "Хоёр зараа", "Эрвээхэйн төрсөн өдөр", "Нохой, муур, хулгана гурав", "Хэрээ үнэг хоёр", "Чоно хэрэм хоёр"
+    ]
+    return render_template("grade3_booklet.html", days=days)
 
 @app.route("/read/<int:rid>", methods=["GET","POST"])
 @role_required("student")
@@ -129,6 +220,68 @@ def read(rid):
         db.session.commit()
         return render_template("result.html",reading=reading,score=score,correct=correct,total=total,lang=lang)
     return render_template("read.html",reading=reading,lang=lang)
+
+
+BLOOM_LEVELS = [
+    ("remember", "Санах", "Remember", "🧠", "Эхээс гол баримт, нэр, үйл явдлыг олж бич.", "Find and write an important fact, name, or event from the passage."),
+    ("understand", "Ойлгох", "Understand", "💡", "Эхийн гол санааг өөрийн үгээр тайлбарла.", "Explain the main idea of the passage in your own words."),
+    ("apply", "Хэрэглэх", "Apply", "🧭", "Эхэд гарсан санааг амьдралын бодит нөхцөлд хэрхэн хэрэглэхээ жишээгээр бич.", "Give an example of how you could use an idea from the passage in real life."),
+    ("analyze", "Задлан шинжлэх", "Analyze", "🔎", "Шалтгаан ба үр дагаврыг ялгаж, эхийн аль хэсэг үүнийг нотолж байгааг бич.", "Identify a cause and an effect, and point to evidence in the passage."),
+    ("evaluate", "Үнэлэх", "Evaluate", "⚖️", "Эхийн дүрийн үйлдэл эсвэл дэвшүүлсэн санааг үнэл. Яагаад ингэж бодсоноо баримтаар тайлбарла.", "Evaluate an action or idea in the passage. Support your opinion with evidence."),
+    ("create", "Бүтээх", "Create", "🎨", "Эхийн санаанд тулгуурлан өөр төгсгөл, богино үргэлжлэл эсвэл бүтээлч шийдэл зохио.", "Create an alternative ending, a short continuation, or an original solution inspired by the passage."),
+]
+
+@app.route("/bloom/<int:rid>", methods=["GET", "POST"])
+@role_required("student")
+def bloom_game(rid):
+    reading = Reading.query.get_or_404(rid)
+    lang = request.args.get("lang", "mn")
+    if lang not in ("mn", "en"):
+        lang = "mn"
+    if request.method == "POST":
+        saved = 0
+        for key, mn, en, icon, prompt_mn, prompt_en in BLOOM_LEVELS:
+            response = request.form.get("answer_" + key, "").strip()
+            if response:
+                try:
+                    confidence = int(request.form.get("confidence_" + key, "2"))
+                except ValueError:
+                    confidence = 2
+                confidence = max(1, min(3, confidence))
+                db.session.add(BloomAttempt(user_id=session["user_id"], reading_id=rid,
+                    level=key, response=response[:5000], confidence=confidence))
+                saved += 1
+        db.session.commit()
+        flash((f"{saved} даалгаврын хариулт хадгалагдлаа. Бүтээлч хариултаа багштайгаа ярилцаарай!" if lang == "mn" else f"{saved} task responses saved. Discuss your creative answers with your teacher!"))
+        return redirect(url_for("bloom_game", rid=rid, lang=lang))
+    history = BloomAttempt.query.filter_by(user_id=session["user_id"], reading_id=rid).order_by(BloomAttempt.created_at.desc()).all()
+    return render_template("bloom.html", reading=reading, lang=lang, levels=BLOOM_LEVELS, history=history)
+
+@app.route("/teacher/bloom-reports")
+@role_required("teacher", "admin")
+def bloom_reports():
+    attempts = BloomAttempt.query.order_by(BloomAttempt.created_at.desc()).limit(500).all()
+    summary = []
+    for key, mn, en, icon, prompt_mn, prompt_en in BLOOM_LEVELS:
+        rows = [a for a in attempts if a.level == key]
+        summary.append({"key": key, "mn": mn, "en": en, "icon": icon, "count": len(rows),
+                        "confidence": round(sum(a.confidence for a in rows) / len(rows), 1) if rows else 0})
+    return render_template("bloom_reports.html", attempts=attempts, summary=summary)
+
+@app.route("/teacher/bloom-reports.csv")
+@role_required("teacher", "admin")
+def bloom_reports_csv():
+    import csv, io
+    from flask import Response
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(["Student", "Grade", "Reading", "Bloom level", "Response", "Self rating (1-3)", "Date UTC"])
+    rows = BloomAttempt.query.order_by(BloomAttempt.created_at.desc()).all()
+    labels = {x[0]: x[1] for x in BLOOM_LEVELS}
+    for a in rows:
+        writer.writerow([a.user.display_name, a.user.grade, a.reading.title_mn, labels.get(a.level, a.level), a.response, a.confidence, a.created_at.strftime("%Y-%m-%d %H:%M")])
+    return Response("\ufeff" + output.getvalue(), mimetype="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": "attachment; filename=bu_smart_bloom_progress.csv"})
 
 @app.route("/teacher")
 @role_required("teacher","admin")
@@ -318,6 +471,15 @@ with app.app_context():
     if "subject" not in {c["name"] for c in inspect(db.engine).get_columns("reading")}:
         with db.engine.begin() as conn:
             conn.execute(text("ALTER TABLE reading ADD COLUMN subject VARCHAR(30) NOT NULL DEFAULT 'Монгол хэл'"))
+    if "is_approved" not in {c["name"] for c in inspect(db.engine).get_columns("user")}:
+        with db.engine.begin() as conn:
+            conn.execute(text("ALTER TABLE user ADD COLUMN is_approved BOOLEAN NOT NULL DEFAULT TRUE"))
+    admin_username = os.environ.get("ADMIN_USERNAME", "").strip().lower()
+    admin_password = os.environ.get("ADMIN_PASSWORD", "")
+    if admin_username and admin_password and not User.query.filter_by(username=admin_username).first():
+        admin = User(username=admin_username, display_name="BU-Smart админ", role="admin", is_approved=True)
+        admin.set_password(admin_password)
+        db.session.add(admin); db.session.commit()
     seed()
     seed_content_bank()
     seed_all_grades_bank()

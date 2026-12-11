@@ -1,0 +1,11 @@
+{% extends 'base.html' %}{% block content %}
+<div class="row justify-content-center"><div class="col-lg-7"><div class="panel p-4">
+<h2 class="mb-2">BU-Smart school-д бүртгүүлэх</h2><p class="text-muted">Сурагч шууд бүртгүүлнэ. Багшийн хүсэлтийг админ баталгаажуулна.</p>
+<form method="post">
+<label class="form-label">Овог, нэр</label><input class="form-control mb-3" name="display_name" maxlength="120" required>
+<label class="form-label">Нэвтрэх нэр</label><input class="form-control mb-3" name="username" minlength="4" maxlength="80" pattern="[A-Za-z0-9_]+" autocomplete="username" required><div class="form-text mb-3">4-өөс дээш тэмдэгт; латин үсэг, тоо, доогуур зураас ашиглана.</div>
+<label class="form-label">Нууц үг</label><input class="form-control mb-3" type="password" name="password" minlength="8" autocomplete="new-password" required>
+<label class="form-label">Бүртгэлийн төрөл</label><select class="form-select mb-3" name="role" id="role" onchange="document.getElementById('grade-wrap').style.display=this.value==='student'?'block':'none'"><option value="student">Сурагч</option><option value="teacher">Багш (админы зөвшөөрөл шаардлагатай)</option></select>
+<div id="grade-wrap"><label class="form-label">Анги</label><select class="form-select mb-3" name="grade">{% for g in [3,8,12] %}<option value="{{g}}" {% if g==3 %}selected{% endif %}>{{g}}-р анги</option>{% endfor %}</select></div>
+<button class="btn btn-primary w-100">Бүртгүүлэх</button></form><hr><a href="/login">Бүртгэлтэй бол нэвтрэх</a>
+</div></div></div>{% endblock %}

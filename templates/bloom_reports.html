@@ -1,0 +1,6 @@
+{% extends 'base.html' %}{% block content %}
+<h1 class="mb-2">🌈 Блумын таксономийн ахиц</h1><p class="text-muted">Сурагчдын зургаан түвшний даалгаврын хариулт болон өөрийн үнэлгээ.</p>
+<div class="d-flex gap-2 mb-3"><a class="btn btn-read" href="/teacher/bloom-reports.csv">⬇ CSV тайлан татах</a><a class="btn btn-read-outline" href="/teacher">Буцах</a></div>
+<div class="row g-3 mb-4">{% for x in summary %}<div class="col-md-4"><div class="bloom-level h-100"><div class="bloom-icon">{{x.icon}}</div><h4>{{x.mn}}</h4><div class="display-6 fw-bold">{{x.count}}</div><small>Хариулт · Дундаж өөрийн үнэлгээ {{x.confidence}}/3</small></div></div>{% endfor %}</div>
+<div class="panel table-responsive"><h3 class="panel-title">Сурагчдын хариултын дэлгэрэнгүй</h3><table class="table"><thead><tr><th>Сурагч</th><th>Анги</th><th>Унших эх</th><th>Түвшин</th><th>Хариулт</th><th>Өөрийн үнэлгээ</th><th>Огноо</th></tr></thead><tbody>{% for a in attempts %}<tr><td>{{a.user.display_name}}</td><td>{{a.user.grade}}</td><td>{{a.reading.title_mn}}</td><td>{{a.level|title}}</td><td style="min-width:240px;white-space:pre-wrap">{{a.response}}</td><td>{{a.confidence}}/3</td><td>{{a.created_at.strftime('%Y-%m-%d')}}</td></tr>{% else %}<tr><td colspan="7">Одоогоор хариулт ирээгүй байна.</td></tr>{% endfor %}</tbody></table></div>
+{% endblock %}

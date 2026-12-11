@@ -13,9 +13,9 @@
     <div class="ms-auto d-flex align-items-center gap-2">
       {% if current_user %}
         <span class="nav-user d-none d-sm-inline">Сайн уу, {{current_user.display_name}}!</span>
-        {% if current_user.role in ['teacher','admin'] %}<a class="btn btn-sm btn-nav" href="/teacher">Багшийн хэсэг</a>{% else %}<a class="btn btn-sm btn-nav" href="/student">Миний булан</a>{% endif %}
+        {% if current_user.role == 'admin' %}<a class="btn btn-sm btn-nav" href="/admin/teachers">Админ</a><a class="btn btn-sm btn-nav" href="/teacher">Багшийн хэсэг</a>{% elif current_user.role == 'teacher' %}<a class="btn btn-sm btn-nav" href="/teacher">Багшийн хэсэг</a>{% else %}<a class="btn btn-sm btn-nav" href="/student">Миний булан</a>{% endif %}
         <a class="btn btn-sm btn-outline-light" href="/logout">Гарах</a>
-      {% else %}<a class="btn btn-sm btn-nav" href="/login">Нэвтрэх</a>{% endif %}
+      {% else %}<a class="btn btn-sm btn-nav" href="/register">Бүртгүүлэх</a><a class="btn btn-sm btn-nav" href="/login">Нэвтрэх</a>{% endif %}
     </div>
   </div>
 </nav>

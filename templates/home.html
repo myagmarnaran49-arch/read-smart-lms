@@ -1,20 +1,5 @@
 {% extends 'base.html' %}{% block content %}
-<section class="hero-kids">
-  <div class="hero-copy">
-    <span class="eyebrow">🌈 1–12-р ангийн унших аялал</span>
-    <h1>Номын ертөнцөд<br><span>тавтай морил!</span></h1>
-    <p>Өдөр бүр багахан унш. Шинэ зүйл нээ. Өөртөө итгэлтэй уншигч болоорой.</p>
-    <a class="btn btn-start" href="/login">Аяллаа эхлүүлэх <span>➜</span></a>
-    <div class="hero-mini">📚 Монгол хэл <b>·</b> 🌍 English <b>·</b> ⭐ Ахицын тэмдэг</div>
-  </div>
-  <div class="hero-art"><img src="{{url_for('static',filename='reading-world.svg')}}" alt="Ном уншиж буй хүүхдүүд, ном ба оддын зураг"></div>
-  <span class="float-star star-one">✦</span><span class="float-star star-two">✧</span>
-</section>
-<section class="section-heading"><div><span class="eyebrow">ӨӨРИЙН ТҮВШНЭЭ СОНГООРОЙ</span><h2>Нас бүрд тохирсон унших ертөнц</h2></div><p>Хялбараас ахисан түвшин хүртэл</p></section>
-<div class="row g-3 age-cards">
- <div class="col-md-4"><article class="age-card age-young"><div class="age-emoji">🧸📗</div><span>1–5-р анги</span><h3>Бяцхан уншигч</h3><p>Богино өгүүллэг, үлгэр, зурагт эх, шинэ үгс.</p></article></div>
- <div class="col-md-4"><article class="age-card age-middle"><div class="age-emoji">🦊📘</div><span>6–9-р анги</span><h3>Сониуч судлаач</h3><p>Өгүүллэг, нийтлэл, баримт, гол санаа ба дүгнэлт.</p></article></div>
- <div class="col-md-4"><article class="age-card age-older"><div class="age-emoji">🚀📙</div><span>10–12-р анги</span><h3>Шүүмжлэлт сэтгэгч</h3><p>Шинжлэх ухаан, анализ, харьцуулалт, шүүмжлэлт уншлага.</p></article></div>
-</div>
-<div class="feature-strip"><div>📖 <b>Сонирхолтой эх</b><small>Түвшинд тохирсон агуулга</small></div><div>🧩 <b>Ухаалаг сорил</b><small>Ойлгосноо шалгаарай</small></div><div>🏅 <b>Өөрийн ахиц</b><small>Амжилтаа өдөр бүр нэм</small></div></div>
-{% endblock %}
+<section class="hero-kids"><div class="hero-copy"><span class="eyebrow">🌈 3 · 8 · 12-р ангийн унших аялал</span><h1>Номын ертөнцөд<br><span>тавтай морил!</span></h1><p>Өдөр бүр багахан унш. Шинэ зүйл нээ. Өөртөө итгэлтэй уншигч болоорой.</p><a class="btn btn-start" href="/login">Аяллаа эхлүүлэх <span>➜</span></a><div class="hero-mini">📚 Монгол хэл <b>·</b> 🌍 English <b>·</b> ⭐ Ахицын тэмдэг</div></div><div class="hero-art"><img src="{{url_for('static',filename='reading-world.svg')}}" alt="Ном уншиж буй хүүхдүүд"></div><span class="float-star star-one">✦</span><span class="float-star star-two">✧</span></section>
+<section class="section-heading"><div><span class="eyebrow">ӨӨРИЙН ЕРТӨНЦӨӨ СОНГООРОЙ</span><h2>Гурван насны унших ертөнц</h2></div><p>Анги бүрд тохирсон агуулга</p></section>
+<div class="row g-3 age-cards"><div class="col-md-4"><article class="age-card age-young"><div class="age-emoji">🧸📗</div><span>3-Р АНГИ</span><h3>Бяцхан уншигч</h3><p>30 өдрийн зурагт уншлага, үлгэр, үгийн сан, ойлгоцын дасгал.</p></article></div><div class="col-md-4"><article class="age-card age-middle"><div class="age-emoji">🦊📘</div><span>8-Р АНГИ</span><h3>Сониуч судлаач</h3><p>Мэдээлэл хайх, эх сурвалж харьцуулах, нотолгоо олох.</p></article></div><div class="col-md-4"><article class="age-card age-older"><div class="age-emoji">🚀📙</div><span>12-Р АНГИ</span><h3>Шүүмжлэлт сэтгэгч</h3><p>Шүүмжлэлт уншлага, анализ, байр суурь ба дүгнэлт.</p></article></div></div>
+<div class="feature-strip"><div>📖 <b>Сонирхолтой эх</b><small>Түвшинд тохирсон агуулга</small></div><div>🧩 <b>Ухаалаг сорил</b><small>Блумын 6 түвшин</small></div><div>🏅 <b>Өөрийн ахиц</b><small>Амжилтаа өдөр бүр нэм</small></div></div>{% endblock %}

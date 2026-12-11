@@ -1,0 +1,16 @@
+{% extends 'base.html' %}{% block content %}
+<a href="/student" class="btn btn-sm btn-outline-secondary mb-3">← {% if lang=='mn' %}Буцах{% else %}Back{% endif %}</a>
+<section class="student-welcome middle mb-4"><div><span class="eyebrow">🌈 BLOOM DIGITAL TAXONOMY</span><h1>{% if lang=='mn' %}Бяцхан уншигчийн 6 сорил{% else %}Six reading challenges{% endif %}</h1><p>{{reading.title_mn if lang=='mn' else reading.title_en}}</p></div><div class="welcome-illustration">📚✨</div></section>
+<div class="d-flex gap-2 mb-3"><a class="btn btn-sm btn-outline-primary" href="?lang=mn">🇲🇳 Монгол</a><a class="btn btn-sm btn-outline-primary" href="?lang=en">🇬🇧 English</a></div>
+<div class="panel mb-4"><h3 class="panel-title">📖 {% if lang=='mn' %}Эхээ дахин уншаарай{% else %}Read the passage again{% endif %}</h3><p class="reading-text">{{reading.text_mn if lang=='mn' else reading.text_en}}</p></div>
+<form method="post">
+{% for level in levels %}
+<div class="bloom-level bloom-{{level[0]}} mb-3"><div class="d-flex align-items-center gap-3 mb-2"><span class="bloom-icon">{{level[3]}}</span><div><span class="eyebrow">{{loop.index}} / 6 · {{level[2]}}</span><h3 class="mb-0">{{level[1] if lang=='mn' else level[2]}}</h3></div></div>
+<p class="fw-bold">{{level[4] if lang=='mn' else level[5]}}</p>
+<textarea class="form-control" name="answer_{{level[0]}}" rows="3" placeholder="{% if lang=='mn' %}Энд хариултаа бичээрэй...{% else %}Write your answer here...{% endif %}"></textarea>
+<div class="d-flex flex-wrap align-items-center gap-2 mt-2"><label class="small fw-bold" for="confidence_{{level[0]}}">{% if lang=='mn' %}Өөрийн итгэл{% else %}My confidence{% endif %}</label><select class="form-select form-select-sm" style="max-width:230px" id="confidence_{{level[0]}}" name="confidence_{{level[0]}}"><option value="1">{% if lang=='mn' %}1 — Дэмжлэг хэрэгтэй{% else %}1 — Need help{% endif %}</option><option value="2" selected>{% if lang=='mn' %}2 — Дунд зэрэг{% else %}2 — Somewhat confident{% endif %}</option><option value="3">{% if lang=='mn' %}3 — Бие даан чадна{% else %}3 — I can do it{% endif %}</option></select></div>
+</div>{% endfor %}
+<button class="btn btn-primary btn-lg">💾 {% if lang=='mn' %}Хариултаа хадгалах{% else %}Save my answers{% endif %}</button>
+</form>
+{% if history %}<div class="panel mt-4"><h3 class="panel-title">🌟 {% if lang=='mn' %}Миний өмнөх хариултууд{% else %}My previous responses{% endif %}</h3>{% for a in history[:12] %}<div class="border-bottom py-2"><strong>{{a.level|title}}</strong> · {{a.created_at.strftime('%Y-%m-%d')}} · {% if lang=='mn' %}Өөрийн үнэлгээ{% else %}Self-rating{% endif %}: {{a.confidence}}/3<p class="mb-1">{{a.response}}</p></div>{% endfor %}</div>{% endif %}
+{% endblock %}

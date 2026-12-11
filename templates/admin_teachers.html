@@ -1,0 +1,5 @@
+{% extends 'base.html' %}{% block content %}
+<div class="panel p-4"><h2>Багшийн эрхийн хүсэлт</h2><p class="text-muted">Зөвхөн админ энэ хэсэгт нэвтэрч багшийн эрхийг баталгаажуулна.</p>
+<h4 class="mt-4">Хүлээгдэж буй хүсэлт ({{pending|length}})</h4>
+{% if pending %}<div class="table-responsive"><table class="table"><thead><tr><th>Нэр</th><th>Нэвтрэх нэр</th><th>Үйлдэл</th></tr></thead><tbody>{% for u in pending %}<tr><td>{{u.display_name}}</td><td>{{u.username}}</td><td><form class="d-inline" method="post" action="{{url_for('approve_teacher',user_id=u.id)}}"><button class="btn btn-success btn-sm">Зөвшөөрөх</button></form> <form class="d-inline" method="post" action="{{url_for('reject_teacher',user_id=u.id)}}" onsubmit="return confirm('Энэ хүсэлтийг устгах уу?')"><button class="btn btn-outline-danger btn-sm">Татгалзах</button></form></td></tr>{% endfor %}</tbody></table></div>{% else %}<p>Одоогоор хүлээгдэж буй хүсэлт алга.</p>{% endif %}
+<h4 class="mt-4">Зөвшөөрөгдсөн багш нар</h4><ul>{% for u in approved %}<li>{{u.display_name}} ({{u.username}})</li>{% else %}<li>Багш бүртгэгдээгүй байна.</li>{% endfor %}</ul></div>{% endblock %}
