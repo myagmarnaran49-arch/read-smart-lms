@@ -20,7 +20,7 @@ class User(db.Model):
     password_hash=db.Column(db.String(255), nullable=False)
     role=db.Column(db.String(20), nullable=False, default="student")
     display_name=db.Column(db.String(120), nullable=False)
-    grade=db.Column(db.String(10), default="7")
+    grade=db.Column(db.String(10), default="3")
     is_approved=db.Column(db.Boolean, nullable=False, default=True)
     def set_password(self,p): self.password_hash=generate_password_hash(p)
     def check_password(self,p): return check_password_hash(self.password_hash,p)
@@ -32,7 +32,7 @@ class Reading(db.Model):
     text_mn=db.Column(db.Text, nullable=False)
     text_en=db.Column(db.Text, nullable=False)
     language=db.Column(db.String(10), default="both")
-    grade=db.Column(db.String(10), default="7")
+    grade=db.Column(db.String(10), default="3")
     is_approved=db.Column(db.Boolean, nullable=False, default=True)
     subject=db.Column(db.String(30), nullable=False, default="Монгол хэл")
     level=db.Column(db.String(30), default="Эхлэл")
@@ -73,6 +73,26 @@ class BloomAttempt(db.Model):
     reading = db.relationship("Reading")
 
 
+
+class Feedback(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    category = db.Column(db.String(40), nullable=False, default="Санал хүсэлт")
+    rating = db.Column(db.Integer, nullable=False, default=5)
+    message = db.Column(db.Text, nullable=False)
+    status = db.Column(db.String(20), nullable=False, default="Шинэ")
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    user = db.relationship("User")
+
+
+class ActivityLog(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    endpoint = db.Column(db.String(120), nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    user = db.relationship("User")
+
+
 def login_required(f):
     @wraps(f)
     def wrapped(*a,**kw):
@@ -91,6 +111,16 @@ def role_required(*roles):
         return wrapped
     return deco
 
+@app.before_request
+def record_usage():
+    # Нэвтэрсэн хэрэглэгчийн үндсэн хуудсанд хандсан үйлдлийг бүртгэнэ.
+    if request.method == "GET" and request.endpoint not in (None, "static", "health") and session.get("user_id"):
+        try:
+            db.session.add(ActivityLog(user_id=session["user_id"], endpoint=request.endpoint or "unknown"))
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+
 @app.context_processor
 def inject_user():
     return {"current_user": db.session.get(User,session.get("user_id")) if session.get("user_id") else None}
@@ -101,6 +131,10 @@ def home():
         u=db.session.get(User,session["user_id"])
         return redirect(url_for("teacher" if u.role in ("teacher","admin") else "student"))
     return render_template("home.html")
+
+@app.route("/open-play")
+def open_play():
+    return render_template("open_play.html")
 
 @app.route("/login", methods=["GET","POST"])
 def login():
@@ -135,7 +169,7 @@ def register():
         else:
             approved = (role == "student")
             user = User(username=username, display_name=display_name, role=role,
-                        grade=grade if role == "student" else "7", is_approved=approved)
+                        grade=grade if role == "student" else "3", is_approved=approved)
             user.set_password(password)
             db.session.add(user); db.session.commit()
             if role == "student":
@@ -180,7 +214,7 @@ def logout():
 @role_required("student")
 def student():
     u=db.session.get(User,session["user_id"])
-    reads=Reading.query.filter(Reading.grade.in_([u.grade,"all"])).order_by(Reading.subject, Reading.id).all()
+    reads=[]  # Сурагчийн өөрийн ангийн материалын хүрээнд харуулна.
     attempts=Submission.query.filter_by(user_id=u.id).order_by(Submission.created_at.desc()).all()
     return render_template("student.html", readings=reads, attempts=attempts)
 
@@ -199,6 +233,36 @@ def grade3_booklet():
       "Хоёр зараа", "Эрвээхэйн төрсөн өдөр", "Нохой, муур, хулгана гурав", "Хэрээ үнэг хоёр", "Чоно хэрэм хоёр"
     ]
     return render_template("grade3_booklet.html", days=days)
+
+@app.route("/grade8-materials")
+@role_required("student")
+def grade8_materials():
+    user = db.session.get(User, session["user_id"])
+    if user.grade != "8":
+        abort(403)
+    units = [
+      {"title":"Дүрслэн тайлбарласан эх", "subtitle":"Сэдэв, гол санаа, уран дүрслэл, хэлц", "pages":"1–6", "page":1, "icon":"🖋️", "tasks":["Түлхүүр үгийг олж, эхийн сэдэв ба гол санааг тодорхойл.","Зохиогчийн хэрэглэсэн уран дүрслэл, хэлцийг ялгаж утгыг тайлбарла.","Эхийн эхлэл, гол, төгсгөлийн санааг харьцуул.","Дүрслэл ба бодит баримтын ялгааг тайлбарла.","Зохиогчийн санааг баримтаар үнэл.","Эхийн санаанд тулгуурлан өөрийн дүрслэн тайлбарласан богино эх бич."]},
+      {"title":"Тоочин тайлбарласан эх", "subtitle":"Монгол бөхөн, баримт мэдээлэл, мэдээлэн тайлбарлах", "pages":"7–11", "page":7, "icon":"🔎", "tasks":["Монгол бөхөнгийн тухай эхэд дурдсан баримтыг ол.","Эхийн гол санааг өөрийн үгээр тайлбарла.","Баримт мэдээллийг хүснэгтэд ангилан хэрэглэ.","Баримт ба үзэл бодлыг ялгаж, эхээс нотолгоо ол.","Эхийн мэдээлэл уншигчид хэр итгэл төрүүлж байгааг үнэл.","Тоочин тайлбарласан эхийн бүтэц ашиглан мэдээллийн бичвэр зохио."]},
+      {"title":"Учир шалтгаан ба тайлбарлан бичих", "subtitle":"Өргөдөл, зөвлөгөө, нийлмэл үг ба өгүүлбэр", "pages":"12–16", "page":12, "icon":"🧩", "tasks":["Өргөдөл, зөвлөгөөний гол хэсгүүдийг нэрлэ.","Зөвлөгөөний зорилгыг тайлбарла.","Эхэд буй угсарсан нийлмэл үг, шалтгааны утгат өгүүлбэрийг ол.","Шалтгаан ба үр дагаврын холбоог шинжил.","Өгсөн нөхцөлд аль зөвлөгөө оновчтойг баримтаар үнэл.","Өөрийн сонгосон асуудлаар учир шалтгаантай зөвлөгөө бич."]}
+    ]
+    return render_template("grade8_materials.html", units=units)
+
+@app.route("/grade12-materials")
+@role_required("student")
+def grade12_materials():
+    user = db.session.get(User, session["user_id"])
+    if user.grade != "12":
+        abort(403)
+    readings = Reading.query.filter_by(grade="12").order_by(Reading.id.asc()).all()
+    prompts = [
+      "Эхийн гол санаа, түлхүүр ойлголтыг эхээс баримттайгаар тодорхойл.",
+      "Зохиогчийн санааг өөрийн үгээр тайлбарлаж, жишээ гарга.",
+      "Эхийн мэдээллийг бодит нөхцөлд хэрхэн ашиглаж болохыг санал болго.",
+      "Нотолгоо, таамаглал, шалтгаан-үр дагаврын холбоог задлан шинжил.",
+      "Эх сурвалж, нотолгооны найдвартай байдал болон зохиогчийн байр суурийг үнэл.",
+      "Эхийн санаанд тулгуурлан шинэ шийдэл, эсээний төлөвлөгөө эсвэл бүтээл боловсруул."
+    ]
+    return render_template("grade12_materials.html", readings=readings, prompts=prompts)
 
 @app.route("/read/<int:rid>", methods=["GET","POST"])
 @role_required("student")
@@ -286,7 +350,7 @@ def bloom_reports_csv():
 @app.route("/teacher")
 @role_required("teacher","admin")
 def teacher():
-    readings=Reading.query.order_by(Reading.id.desc()).all()
+    readings=[]  # Өмнөх туршилтын/хамааралгүй эхүүдийг шинэ сургалтын санд харуулахгүй.
     students=User.query.filter_by(role="student").all()
     submissions=Submission.query.order_by(Submission.created_at.desc()).limit(100).all()
     return render_template("teacher.html",readings=readings,students=students,submissions=submissions)
@@ -297,7 +361,7 @@ def new_reading():
     if request.method=="POST":
         r=Reading(title_mn=request.form["title_mn"],title_en=request.form["title_en"],
           text_mn=request.form["text_mn"],text_en=request.form["text_en"],
-          grade=request.form["grade"],subject=request.form.get("subject","Монгол хэл"),level=request.form["level"])
+          grade=request.form["grade"] if request.form["grade"] in ("3", "8", "12") else "3",subject=request.form.get("subject","Монгол хэл"),level=request.form["level"])
         db.session.add(r); db.session.flush()
         for i in range(1,6):
             prompt=request.form.get(f"q{i}_mn","").strip()
@@ -320,6 +384,62 @@ def reports():
         avg=round(sum(x.score for x in attempts)/len(attempts)) if attempts else 0
         data.append((s, len(attempts), avg))
     return render_template("reports.html",data=data)
+
+@app.route("/feedback", methods=["GET", "POST"])
+@role_required("student", "teacher", "admin")
+def feedback():
+    user = db.session.get(User, session["user_id"])
+    if request.method == "POST":
+        message = request.form.get("message", "").strip()
+        category = request.form.get("category", "Санал хүсэлт")
+        try:
+            rating = max(1, min(5, int(request.form.get("rating", 5))))
+        except (TypeError, ValueError):
+            rating = 5
+        if len(message) < 5:
+            flash("Сэтгэгдлээ 5-аас дээш тэмдэгтээр бичнэ үү.")
+        else:
+            db.session.add(Feedback(user_id=user.id, category=category, rating=rating, message=message))
+            db.session.commit()
+            flash("Таны санал хүсэлт амжилттай илгээгдлээ. Баярлалаа!")
+            return redirect(url_for("feedback"))
+    if user.role == "student":
+        entries = Feedback.query.filter_by(user_id=user.id).order_by(Feedback.created_at.desc()).limit(20).all()
+    else:
+        entries = Feedback.query.order_by(Feedback.created_at.desc()).limit(100).all()
+    return render_template("feedback.html", entries=entries)
+
+
+@app.route("/teacher/usage")
+@role_required("teacher", "admin")
+def usage_dashboard():
+    from datetime import timedelta
+    now = datetime.utcnow()
+    day_ago = now - timedelta(days=1)
+    week_ago = now - timedelta(days=7)
+    students_count = User.query.filter_by(role="student").count()
+    teachers_count = User.query.filter_by(role="teacher", is_approved=True).count()
+    visits_today = ActivityLog.query.filter(ActivityLog.created_at >= day_ago).count()
+    visits_week = ActivityLog.query.filter(ActivityLog.created_at >= week_ago).count()
+    feedback_count = Feedback.query.count()
+    new_feedback = Feedback.query.filter_by(status="Шинэ").count()
+    submissions_count = Submission.query.count()
+    recent_activity = ActivityLog.query.order_by(ActivityLog.created_at.desc()).limit(30).all()
+    return render_template("usage.html", students_count=students_count, teachers_count=teachers_count,
+        visits_today=visits_today, visits_week=visits_week, feedback_count=feedback_count,
+        new_feedback=new_feedback, submissions_count=submissions_count, recent_activity=recent_activity)
+
+
+@app.route("/teacher/feedback/<int:feedback_id>/status", methods=["POST"])
+@role_required("teacher", "admin")
+def update_feedback_status(feedback_id):
+    item = Feedback.query.get_or_404(feedback_id)
+    status = request.form.get("status", "Шинэ")
+    if status in ("Шинэ", "Хянаж байна", "Шийдвэрлэсэн"):
+        item.status = status
+        db.session.commit()
+        flash("Санал хүсэлтийн төлөв шинэчлэгдлээ.")
+    return redirect(url_for("feedback"))
 
 @app.route("/health")
 def health(): return {"status":"ok"}
